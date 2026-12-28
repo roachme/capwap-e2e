@@ -1,0 +1,8 @@
+FROM debian:latest
+
+WORKDIR /app
+
+RUN apt update && apt dist-upgrade -y && apt install -y \
+    make \
+    gcc \
+    libpcap-dev

@@ -1,0 +1,8 @@
+[submodule "capwap-ac"]
+	path = ac/capwap-ac
+	url = https://github.com/roachme/capwap-ac.git
+	branch = main
+[submodule "wtp/capwap-wtp"]
+	path = wtp/capwap-wtp
+	url = https://github.com/roachme/capwap-wtp.git
+	branch = main
