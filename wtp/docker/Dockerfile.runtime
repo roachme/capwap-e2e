@@ -2,7 +2,7 @@ FROM openwrt/rootfs:x86-64-openwrt-25.12
 
 WORKDIR /app
 
-RUN apk add iw ubusd ubus rpcd rpcd-mod-iwinfo wifi-scripts netifd wpad-basic-mbedtls \
+RUN apk add iw ubusd ubus rpcd rpcd-mod-iwinfo wifi-scripts netifd hostapd-basic-mbedtls wpa-supplicant-mbedtls \
     && echo "{}" > /etc/board.json \
     && printf "config interface 'loopback'\n\toption device 'lo'\n\toption proto 'static'\n\toption ipaddr '127.0.0.1'\n\toption netmask '255.0.0.0'\n" > /etc/config/network \
     && sed -i 's/^\tfor (let k, v in interfaces) {$/&\n\t\tif (!v.ifname) continue;/' /usr/share/ucode/iwinfo.uc \
