@@ -2,7 +2,7 @@ FROM openwrt/rootfs:x86-64-openwrt-25.12
 
 WORKDIR /app
 
-RUN apk add iw ubusd ubus rpcd rpcd-mod-iwinfo
-
-COPY iwinfo /usr/bin/iwinfo
-RUN chmod 0755 /usr/bin/iwinfo
+RUN apk add iw ubusd ubus rpcd rpcd-mod-iwinfo wifi-scripts \
+    && echo "{}" > /etc/board.json \
+    && sed -i 's/^\tfor (let k, v in interfaces) {$/&\n\t\tif (!v.ifname) continue;/' /usr/share/ucode/iwinfo.uc \
+    && grep -q 'if (!v.ifname) continue;' /usr/share/ucode/iwinfo.uc
