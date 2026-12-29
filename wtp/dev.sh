@@ -11,6 +11,15 @@ CACHE=(
     -v capwap-wtp-dl:/builder/dl
 )
 
+hwsim_phys() {
+    local p
+    for p in $(ls /sys/class/ieee80211); do
+        if [ ! -e "/sys/class/ieee80211/$p/device" ] || readlink -f "/sys/class/ieee80211/$p/device" | grep -q hwsim; then
+            echo "$p"
+        fi
+    done
+}
+
 if [ "$1" = "image" ]; then
     docker build --network=host -f "$ROOT/docker/Dockerfile.build" -t "$IMAGE" "$ROOT/docker"
     docker build --network=host -f "$ROOT/docker/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT/docker"
@@ -49,14 +58,30 @@ elif [ "$1" = "up" ]; then
         exit 1
     fi
     n="${2:-1}"
+    if ! lsmod | grep -q '^mac80211_hwsim '; then
+        sudo modprobe mac80211_hwsim radios=4 || { echo "failed to load mac80211_hwsim" >&2; exit 1; }
+    fi
+    phys=()
+    mapfile -t phys < <(hwsim_phys)
+    if [ ${#phys[@]} -lt $((2 * n)) ]; then
+        echo "need 2 hwsim radios for WTP $n, found ${#phys[@]}" >&2
+        exit 1
+    fi
+
     docker network inspect capwap-e2e >/dev/null 2>&1 || docker network create --subnet 172.30.0.0/24 capwap-e2e >/dev/null
     docker run --name "$NAME$n" --rm -d --network capwap-e2e --ip "172.30.0.$((20 + n))" \
         --cap-add NET_ADMIN --device /dev/net/tun \
         -e CW_AC_IP=172.30.0.10 -e CW_WTP_NAME="WTP-AP-0$n" -e CW_WTP_ID="$n" -e CW_WTP_TAP=wtp0 \
         -v "$ROOT/build:/pkg:ro" \
         "$RUNTIME_IMAGE" \
-        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null && exec wtp"
+        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null || exit 1; ubusd & sleep 1; rpcd & exec wtp"
     echo "started $NAME$n at 172.30.0.$((20 + n))"
+
+    pid=$(docker inspect -f '{{.State.Pid}}' "$NAME$n")
+    for i in $((2 * n - 2)) $((2 * n - 1)); do
+        docker run --rm --net=host --privileged "$RUNTIME_IMAGE" iw phy "${phys[$i]}" set netns "$pid"
+        echo "moved ${phys[$i]} into $NAME$n"
+    done
 elif [ "$1" = "down" ]; then
     docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null
 elif [ "$1" = "log" ]; then
