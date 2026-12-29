@@ -1,0 +1,27 @@
+.PHONY: image build up down clean log
+
+image:
+	cd ac && ./dev.sh image
+	cd wtp && ./dev.sh image
+	cd sta && ./dev.sh image
+
+build:
+	cd ac && ./dev.sh build
+	cd wtp && ./dev.sh build
+	cd sta && ./dev.sh build
+
+up:
+	cd sta && ./dev.sh route
+
+down:
+	-cd sta && ./dev.sh down
+	-cd wtp && ./dev.sh down
+	-cd ac && ./dev.sh down
+
+log:
+	cd sta && ./dev.sh log
+
+clean: down
+	cd sta && ./dev.sh clean
+	cd wtp && ./dev.sh clean
+	cd ac && ./dev.sh clean
