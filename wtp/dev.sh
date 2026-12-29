@@ -74,7 +74,7 @@ elif [ "$1" = "up" ]; then
         -e CW_AC_IP=172.30.0.10 -e CW_WTP_NAME="WTP-AP-0$n" -e CW_WTP_ID="$n" -e CW_WTP_TAP=wtp0 \
         -v "$ROOT/build:/pkg:ro" \
         "$RUNTIME_IMAGE" \
-        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null || exit 1; mkdir -p /var/run/ubus; ubusd & sleep 1; rpcd & exec wtp"
+        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null || exit 1; mkdir -p /var/run/ubus; ubusd & sleep 1; rpcd & netifd & exec wtp"
     echo "started $NAME$n at 172.30.0.$((20 + n))"
 
     pid=$(docker inspect -f '{{.State.Pid}}' "$NAME$n")
@@ -85,6 +85,8 @@ elif [ "$1" = "up" ]; then
         fi
         echo "moved ${phys[$i]} into $NAME$n"
     done
+    docker exec "$NAME$n" wifi-up
+    echo "radios up in $NAME$n"
 elif [ "$1" = "down" ]; then
     docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null
 elif [ "$1" = "log" ]; then

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Generates /etc/config/wireless for the radios in this container, enables every
+# wifi-iface, starts the wpad daemons (procd is not running) and brings the radios up.
+for i in $(seq 1 40); do
+    ubus list network.wireless >/dev/null 2>&1 && break
+    sleep 1
+done
+
+ubus list hostapd >/dev/null 2>&1 || { mkdir -p /var/run/hostapd && /usr/sbin/hostapd -s -g /var/run/hostapd/global -B; }
+ubus list wpa_supplicant >/dev/null 2>&1 || { mkdir -p /var/run/wpa_supplicant && /usr/sbin/wpa_supplicant -n -s -g /var/run/wpa_supplicant/global -B; }
+for i in $(seq 1 40); do
+    ubus list hostapd >/dev/null 2>&1 && ubus list wpa_supplicant >/dev/null 2>&1 && break
+    sleep 1
+done
+
+rm -f /etc/config/wireless
+wifi config
+for s in $(uci show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+    uci set wireless.$s.disabled=0
+done
+uci commit wireless
+wifi up
