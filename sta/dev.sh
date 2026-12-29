@@ -44,7 +44,7 @@ route_up() {
     head -c 40000 /dev/urandom > "$w/data/site1.bin"
     head -c 25000 /dev/urandom > "$w/data/site2.bin"
 
-    docker run -d --name capwap-sta-sta1 --network "container:capwap-wtp1" \
+    docker run -d --name capwap-sta1 --network "container:capwap-wtp1" \
         --cap-add NET_ADMIN --device /dev/net/tun \
         -e STA_MAC="$RSTA1_MAC" -e PEER_MAC="$RSTA2_MAC" -e SEND=site1.bin -e TAG=sta1 -e OUT=/work/out1 \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
@@ -52,7 +52,7 @@ route_up() {
         -v "$ROOT/site.sh:/app/site.sh:ro" \
         -v "$w:/work" \
         "$RUNTIME_IMAGE" sh /app/site.sh >/dev/null
-    docker run -d --name capwap-sta-sta2 --network "container:capwap-wtp2" \
+    docker run -d --name capwap-sta2 --network "container:capwap-wtp2" \
         --cap-add NET_ADMIN --device /dev/net/tun \
         -e STA_MAC="$RSTA2_MAC" -e PEER_MAC="$RSTA1_MAC" -e SEND=site2.bin -e TAG=sta2 -e OUT=/work/out2 \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
@@ -64,7 +64,7 @@ route_up() {
 }
 
 route_down() {
-    docker rm -f capwap-sta-sta1 capwap-sta-sta2 >/dev/null 2>&1 || true
+    docker rm -f capwap-sta1 capwap-sta2 >/dev/null 2>&1 || true
 }
 
 case "$1" in
@@ -92,7 +92,7 @@ down)
     echo "down"
     ;;
 log)
-    for c in "$NAME" capwap-sta-sta1 capwap-sta-sta2; do
+    for c in "$NAME" capwap-sta1 capwap-sta2; do
         if docker container inspect "$c" >/dev/null 2>&1; then
             echo "=== $c"
             docker container logs "$c" 2>&1 | tail -40
