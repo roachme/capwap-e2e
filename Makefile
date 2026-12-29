@@ -1,4 +1,7 @@
-.PHONY: image build up down clean log
+.PHONY: image build up down clean log sync
+
+sync:
+	git submodule update --init --remote --merge
 
 image:
 	cd ac && ./dev.sh image
