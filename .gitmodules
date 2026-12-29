@@ -6,3 +6,7 @@
 	path = wtp/capwap-wtp
 	url = https://github.com/roachme/capwap-wtp.git
 	branch = main
+[submodule "wtp/feed"]
+	path = wtp/feed
+	url = https://github.com/roachme/capwap.feed.git
+	branch = main
