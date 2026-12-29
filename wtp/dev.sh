@@ -63,8 +63,8 @@ elif [ "$1" = "up" ]; then
     fi
     phys=()
     mapfile -t phys < <(hwsim_phys)
-    if [ ${#phys[@]} -lt $((2 * n)) ]; then
-        echo "need 2 hwsim radios for WTP $n, found ${#phys[@]}" >&2
+    if [ ${#phys[@]} -lt 2 ]; then
+        echo "need 2 free hwsim radios for WTP $n, found ${#phys[@]}" >&2
         exit 1
     fi
 
@@ -74,12 +74,15 @@ elif [ "$1" = "up" ]; then
         -e CW_AC_IP=172.30.0.10 -e CW_WTP_NAME="WTP-AP-0$n" -e CW_WTP_ID="$n" -e CW_WTP_TAP=wtp0 \
         -v "$ROOT/build:/pkg:ro" \
         "$RUNTIME_IMAGE" \
-        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null || exit 1; ubusd & sleep 1; rpcd & exec wtp"
+        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null || exit 1; mkdir -p /var/run/ubus; ubusd & sleep 1; rpcd & exec wtp"
     echo "started $NAME$n at 172.30.0.$((20 + n))"
 
     pid=$(docker inspect -f '{{.State.Pid}}' "$NAME$n")
-    for i in $((2 * n - 2)) $((2 * n - 1)); do
-        docker run --rm --net=host --privileged "$RUNTIME_IMAGE" iw phy "${phys[$i]}" set netns "$pid"
+    for i in 0 1; do
+        if ! docker run --rm --net=host --pid=host --privileged "$RUNTIME_IMAGE" iw phy "${phys[$i]}" set netns "$pid"; then
+            echo "failed to move ${phys[$i]} into $NAME$n" >&2
+            exit 1
+        fi
         echo "moved ${phys[$i]} into $NAME$n"
     done
 elif [ "$1" = "down" ]; then
