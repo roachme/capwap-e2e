@@ -18,6 +18,15 @@ elif [ "$1" = "down" ]; then
     docker container stop capwap-ac
 elif [ "$1" = "log" ]; then
     docker container logs capwap-ac
+elif [ "$1" = "clean" ]; then
+    docker container rm -f capwap-ac >/dev/null 2>&1 || true
+    if [ -d "$(pwd)/build" ]; then
+        docker run --rm -v "$(pwd)/build:/out" --entrypoint sh capwap-ac-runtime -c 'rm -rf /out/*' >/dev/null 2>&1 || true
+        rm -rf "$(pwd)/build"
+    fi
+    docker image rm -f capwap-ac-build capwap-ac-runtime >/dev/null 2>&1 || true
+    docker builder prune -f >/dev/null 2>&1 || true
+    echo "Removed capwap-ac-build, capwap-ac-runtime, build cache and $(pwd)/build"
 else
-    echo "Usage: ./image.sh [image|build|up|down]"
+    echo "Usage: ./image.sh [image|build|up|down|log|clean]"
 fi

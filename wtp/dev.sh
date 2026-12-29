@@ -49,6 +49,16 @@ elif [ "$1" = "down" ]; then
     docker container stop "$NAME"
 elif [ "$1" = "log" ]; then
     docker container logs "$NAME"
+elif [ "$1" = "clean" ]; then
+    docker container rm -f "$NAME" >/dev/null 2>&1 || true
+    if [ -d "$ROOT/build" ]; then
+        docker run --rm -v "$ROOT/build:/out" --entrypoint sh "$RUNTIME_IMAGE" -c 'rm -rf /out/*' >/dev/null 2>&1 || true
+        rm -rf "$ROOT/build"
+    fi
+    docker image rm -f "$IMAGE" "$RUNTIME_IMAGE" >/dev/null 2>&1 || true
+    docker volume rm capwap-sdk-25 >/dev/null 2>&1 || true
+    docker builder prune -f >/dev/null 2>&1 || true
+    echo "Removed $IMAGE, $RUNTIME_IMAGE, capwap-sdk-25 volume, build cache and $ROOT/build"
 else
-    echo "Usage: ./dev.sh [image|build|shell|up|down|log]"
+    echo "Usage: ./dev.sh [image|build|shell|up|down|log|clean]"
 fi
