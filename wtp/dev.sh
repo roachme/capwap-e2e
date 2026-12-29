@@ -22,32 +22,36 @@ hwsim_phys() {
 
 if [ "$1" = "image" ]; then
     docker build --network=host -f "$ROOT/docker/Dockerfile.build" -t "$IMAGE" "$ROOT/docker"
-    docker build --network=host -f "$ROOT/docker/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT/docker"
+    docker build --network=host -f "$ROOT/docker/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT"
 elif [ "$1" = "build" ]; then
     mkdir -p "$ROOT/build"
     docker run --rm -u root "${CACHE[@]}" "$IMAGE" \
         chown buildbot:buildbot /builder/feeds /builder/build_dir /builder/staging_dir /builder/dl
     docker run --rm --network=host "${CACHE[@]}" \
         -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
-        -v "$ROOT/openwrt/feeds:/feeds-src:ro" \
+        -v "$ROOT/feed:/feeds-src:ro" \
         -v "$ROOT/build:/out" \
         "$IMAGE" sh -c '
             set -e
             cd /builder
             [ -f feeds.conf ] || cp feeds.conf.default feeds.conf
-            grep -q "^src-link capwap " feeds.conf || echo "src-link capwap /feeds-src/capwap" >> feeds.conf
+            grep -q "^src-link capwap " feeds.conf || echo "src-link capwap /feeds-src" >> feeds.conf
+            [ -d feeds/base/.git ] || ./scripts/feeds update base >/dev/null 2>&1
             [ -d feeds/packages/.git ] || ./scripts/feeds update packages >/dev/null 2>&1
             ./scripts/feeds update capwap >/dev/null 2>&1
+            ./scripts/feeds install -p base uci
             ./scripts/feeds install -p capwap -a
+            echo "CONFIG_PACKAGE_libuci=m" >> .config
             echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
             make defconfig >/dev/null
-            make package/capwap-wtp/compile V=s -j"$(nproc)"
+            make package/feeds/base/uci/compile V=s -j"$(nproc)"
+            make package/feeds/capwap/wtp/compile V=s -j"$(nproc)"
             find bin -name "capwap-wtp*.apk" -exec cp -v {} /out/ \;
         '
 elif [ "$1" = "shell" ]; then
     docker run --rm -it --network=host "${CACHE[@]}" \
         -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
-        -v "$ROOT/openwrt/feeds:/feeds-src:ro" \
+        -v "$ROOT/feed:/feeds-src:ro" \
         -v "$ROOT/build:/out" \
         -w /builder \
         "$IMAGE" bash
@@ -71,10 +75,9 @@ elif [ "$1" = "up" ]; then
     docker network inspect capwap-e2e >/dev/null 2>&1 || docker network create --subnet 172.30.0.0/24 capwap-e2e >/dev/null
     docker run --name "$NAME$n" --rm -d --network capwap-e2e --ip "172.30.0.$((20 + n))" \
         --cap-add NET_ADMIN --device /dev/net/tun \
-        -e CW_AC_IP=172.30.0.10 -e CW_WTP_NAME="WTP-AP-0$n" -e CW_WTP_ID="$n" -e CW_WTP_TAP=wtp0 \
         -v "$ROOT/build:/pkg:ro" \
         "$RUNTIME_IMAGE" \
-        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null || exit 1; mkdir -p /var/run/ubus; ubusd & sleep 1; rpcd & netifd & exec wtp"
+        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null || exit 1; uci set capwap-wtp.main.name=WTP-AP-0$n && uci set capwap-wtp.main.id=$n && uci set capwap-wtp.main.interface=wtp0 && uci set capwap-wtp.main.ac_address=172.30.0.10 && uci commit capwap-wtp || exit 1; mkdir -p /var/run/ubus; ubusd & sleep 1; rpcd & netifd & exec capwap-wtp"
     echo "started $NAME$n at 172.30.0.$((20 + n))"
 
     pid=$(docker inspect -f '{{.State.Pid}}' "$NAME$n")

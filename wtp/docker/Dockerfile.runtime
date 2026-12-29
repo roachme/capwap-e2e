@@ -8,5 +8,7 @@ RUN apk add iw ubusd ubus rpcd rpcd-mod-iwinfo wifi-scripts netifd wpad-basic-mb
     && sed -i 's/^\tfor (let k, v in interfaces) {$/&\n\t\tif (!v.ifname) continue;/' /usr/share/ucode/iwinfo.uc \
     && grep -q 'if (!v.ifname) continue;' /usr/share/ucode/iwinfo.uc
 
-COPY wifi-up /usr/bin/wifi-up
+COPY docker/wifi-up /usr/bin/wifi-up
 RUN chmod 0755 /usr/bin/wifi-up
+
+COPY feed/wtp/files/capwap-wtp.config /etc/config/capwap-wtp
