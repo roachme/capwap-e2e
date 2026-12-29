@@ -4,13 +4,21 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 IMAGE=capwap-wtp-build
 RUNTIME_IMAGE=capwap-wtp-runtime
 NAME=capwap-wtp
+CACHE=(
+    -v capwap-wtp-feeds:/builder/feeds
+    -v capwap-wtp-build-dir:/builder/build_dir
+    -v capwap-wtp-staging:/builder/staging_dir
+    -v capwap-wtp-dl:/builder/dl
+)
 
 if [ "$1" = "image" ]; then
     docker build --network=host -f "$ROOT/docker/Dockerfile.build" -t "$IMAGE" "$ROOT/docker"
     docker build --network=host -f "$ROOT/docker/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT/docker"
 elif [ "$1" = "build" ]; then
     mkdir -p "$ROOT/build"
-    docker run --rm --network=host \
+    docker run --rm -u root "${CACHE[@]}" "$IMAGE" \
+        chown buildbot:buildbot /builder/feeds /builder/build_dir /builder/staging_dir /builder/dl
+    docker run --rm --network=host "${CACHE[@]}" \
         -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
         -v "$ROOT/openwrt/feeds:/feeds-src:ro" \
         -v "$ROOT/build:/out" \
@@ -19,7 +27,7 @@ elif [ "$1" = "build" ]; then
             cd /builder
             [ -f feeds.conf ] || cp feeds.conf.default feeds.conf
             grep -q "^src-link capwap " feeds.conf || echo "src-link capwap /feeds-src/capwap" >> feeds.conf
-            ./scripts/feeds update packages >/dev/null 2>&1
+            [ -d feeds/packages/.git ] || ./scripts/feeds update packages >/dev/null 2>&1
             ./scripts/feeds update capwap >/dev/null 2>&1
             ./scripts/feeds install -p capwap -a
             echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
@@ -28,7 +36,7 @@ elif [ "$1" = "build" ]; then
             find bin -name "capwap-wtp*.apk" -exec cp -v {} /out/ \;
         '
 elif [ "$1" = "shell" ]; then
-    docker run --rm -it --network=host \
+    docker run --rm -it --network=host "${CACHE[@]}" \
         -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
         -v "$ROOT/openwrt/feeds:/feeds-src:ro" \
         -v "$ROOT/build:/out" \
@@ -56,7 +64,7 @@ elif [ "$1" = "clean" ]; then
         rm -rf "$ROOT/build"
     fi
     docker image rm -f "$IMAGE" "$RUNTIME_IMAGE" >/dev/null 2>&1 || true
-    docker volume rm capwap-sdk-25 >/dev/null 2>&1 || true
+    docker volume rm capwap-sdk-25 capwap-wtp-feeds capwap-wtp-build-dir capwap-wtp-staging capwap-wtp-dl >/dev/null 2>&1 || true
     docker builder prune -f >/dev/null 2>&1 || true
     echo "Removed $IMAGE, $RUNTIME_IMAGE, capwap-sdk-25 volume, build cache and $ROOT/build"
 else
