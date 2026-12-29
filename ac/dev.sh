@@ -10,7 +10,8 @@ elif [ "$1" = "build" ]; then
         capwap-ac-build \
         make -C /app/capwap-ac
 elif [ "$1" = "up" ]; then
-    docker run --name capwap-ac --rm -d --network=host \
+    docker network inspect capwap-e2e >/dev/null 2>&1 || docker network create --subnet 172.30.0.0/24 capwap-e2e >/dev/null
+    docker run --name capwap-ac --rm -d --network capwap-e2e --ip 172.30.0.10 \
         -v "$(pwd)/build/ac:/app/ac" \
         capwap-ac-runtime \
         /app/ac

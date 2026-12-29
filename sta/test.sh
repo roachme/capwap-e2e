@@ -11,13 +11,10 @@ if [ "$1" = "route" ]; then
     W="$ROOT/build/route"
     SRC1="$W/data/site1.bin"; SRC2="$W/data/site2.bin"
     RX1="$W/out2/site1.bin";  RX2="$W/out1/site2.bin"
-    rc1=$(docker wait capwap-sta-sta1)
-    rc2=$(docker wait capwap-sta-sta2)
-    if [ "$rc1" -ne 0 ] || [ "$rc2" -ne 0 ]; then
-        "$ROOT/dev.sh" log
-        echo "FAIL: station exit codes sta1=$rc1 sta2=$rc2" >&2
-        exit 1
-    fi
+    for _ in $(seq 1 90); do
+        cmp -s "$RX1" "$SRC1" 2>/dev/null && cmp -s "$RX2" "$SRC2" 2>/dev/null && break
+        sleep 2
+    done
 else
     "$ROOT/dev.sh" up || exit 1
     W="$ROOT/build/test"

@@ -6,11 +6,6 @@ RUNTIME_IMAGE=capwap-sta-runtime
 NAME=capwap-sta
 WORK="$ROOT/build/test"
 
-RNET=capwap-sta-route
-RSUBNET=172.31.0.0/24
-RAC_IP=172.31.0.10
-RWTP1_IP=172.31.0.21
-RWTP2_IP=172.31.0.22
 RSTA1_MAC=02:00:00:00:00:01
 RSTA2_MAC=02:00:00:00:00:02
 
@@ -33,12 +28,14 @@ up() {
 }
 
 route_up() {
-    local root_wtp="$ROOT/../wtp/build" root_ac="$ROOT/../ac/build/ac"
-    [ -x "$root_ac" ] || { echo "missing ac/build/ac; run ac/dev.sh build" >&2; exit 1; }
-    ls "$root_wtp"/capwap-wtp-*.apk >/dev/null 2>&1 || { echo "missing wtp apk; run wtp/dev.sh build" >&2; exit 1; }
     [ -x "$ROOT/build/capwap-sta" ] || { echo "missing build/capwap-sta; run ./dev.sh build" >&2; exit 1; }
-    docker image inspect capwap-ac-runtime >/dev/null 2>&1 || { echo "missing capwap-ac-runtime; run ac/dev.sh image" >&2; exit 1; }
-    docker image inspect capwap-wtp-runtime >/dev/null 2>&1 || { echo "missing capwap-wtp-runtime; run wtp/dev.sh image" >&2; exit 1; }
+    local n
+    for n in capwap-wtp1 capwap-wtp2; do
+        if [ "$(docker inspect -f '{{.State.Running}}' "$n" 2>/dev/null)" != "true" ]; then
+            echo "$n is not running; run 'make up' from the repo root (or ac/dev.sh up and wtp/dev.sh up 1 and 2)" >&2
+            exit 1
+        fi
+    done
 
     route_down >/dev/null 2>&1
     docker run --rm --entrypoint sh -v "$ROOT/build:/out" "$RUNTIME_IMAGE" -c 'rm -rf /out/route' >/dev/null 2>&1 || true
@@ -47,35 +44,17 @@ route_up() {
     head -c 40000 /dev/urandom > "$w/data/site1.bin"
     head -c 25000 /dev/urandom > "$w/data/site2.bin"
 
-    docker network create --subnet "$RSUBNET" "$RNET" >/dev/null
-
-    docker run -d --name capwap-sta-ac --network "$RNET" --ip "$RAC_IP" \
-        -v "$root_ac:/app/ac:ro" \
-        capwap-ac-runtime /app/ac >/dev/null
-
-    local n
-    for n in 1 2; do
-        local ip_var="RWTP${n}_IP"
-        docker run -d --name "capwap-sta-wtp$n" --network "$RNET" --ip "${!ip_var}" \
-            --cap-add NET_ADMIN --device /dev/net/tun \
-            -e CW_AC_IP="$RAC_IP" -e CW_WTP_NAME="WTP-AP-0$n" -e CW_WTP_ID="$n" -e CW_WTP_TAP=wtp0 \
-            -v "$root_wtp:/pkg:ro" \
-            capwap-wtp-runtime \
-            sh -c 'apk add --allow-untrusted /pkg/capwap-wtp-*.apk >/dev/null && exec wtp' >/dev/null
-    done
-
-    local sta1_mac=$RSTA1_MAC sta2_mac=$RSTA2_MAC
-    docker run -d --name capwap-sta-sta1 --network "container:capwap-sta-wtp1" \
+    docker run -d --name capwap-sta-sta1 --network "container:capwap-wtp1" \
         --cap-add NET_ADMIN --device /dev/net/tun \
-        -e STA_MAC="$sta1_mac" -e PEER_MAC="$sta2_mac" -e SEND=site1.bin -e TAG=sta1 -e OUT=/work/out1 \
+        -e STA_MAC="$RSTA1_MAC" -e PEER_MAC="$RSTA2_MAC" -e SEND=site1.bin -e TAG=sta1 -e OUT=/work/out1 \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
         -v "$ROOT/build/capwap-sta:/app/capwap-sta:ro" \
         -v "$ROOT/site.sh:/app/site.sh:ro" \
         -v "$w:/work" \
         "$RUNTIME_IMAGE" sh /app/site.sh >/dev/null
-    docker run -d --name capwap-sta-sta2 --network "container:capwap-sta-wtp2" \
+    docker run -d --name capwap-sta-sta2 --network "container:capwap-wtp2" \
         --cap-add NET_ADMIN --device /dev/net/tun \
-        -e STA_MAC="$sta2_mac" -e PEER_MAC="$sta1_mac" -e SEND=site2.bin -e TAG=sta2 -e OUT=/work/out2 \
+        -e STA_MAC="$RSTA2_MAC" -e PEER_MAC="$RSTA1_MAC" -e SEND=site2.bin -e TAG=sta2 -e OUT=/work/out2 \
         -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
         -v "$ROOT/build/capwap-sta:/app/capwap-sta:ro" \
         -v "$ROOT/site.sh:/app/site.sh:ro" \
@@ -85,8 +64,7 @@ route_up() {
 }
 
 route_down() {
-    docker rm -f capwap-sta-sta1 capwap-sta-sta2 capwap-sta-wtp1 capwap-sta-wtp2 capwap-sta-ac >/dev/null 2>&1 || true
-    docker network rm "$RNET" >/dev/null 2>&1 || true
+    docker rm -f capwap-sta-sta1 capwap-sta-sta2 >/dev/null 2>&1 || true
 }
 
 case "$1" in
@@ -114,7 +92,7 @@ down)
     echo "down"
     ;;
 log)
-    for c in "$NAME" capwap-sta-ac capwap-sta-wtp1 capwap-sta-sta1 capwap-sta-wtp2 capwap-sta-sta2; do
+    for c in "$NAME" capwap-sta-sta1 capwap-sta-sta2; do
         if docker container inspect "$c" >/dev/null 2>&1; then
             echo "=== $c"
             docker container logs "$c" 2>&1 | tail -40

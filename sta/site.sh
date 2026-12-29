@@ -4,6 +4,8 @@
 # reach the WTP and the AC, then runs the station.
 set -e
 
+ip link del br0 2>/dev/null || true
+ip link del sta0 2>/dev/null || true
 ip tuntap add dev sta0 mode tap
 ip link add br0 type bridge
 ip link set br0 up
@@ -23,4 +25,5 @@ r=0
 /app/capwap-sta --tap sta0 --mac "$STA_MAC" --peer "$PEER_MAC" \
     --send "/work/data/$SEND" --out "$OUT" --name "$TAG" || r=$?
 chown -R "$HOST_UID:$HOST_GID" /work
-exit $r
+[ $r -eq 0 ] || exit $r
+exec sleep infinity

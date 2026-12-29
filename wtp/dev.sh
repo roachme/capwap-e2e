@@ -48,17 +48,24 @@ elif [ "$1" = "up" ]; then
         echo "No capwap-wtp .apk in build/; run ./dev.sh build first" >&2
         exit 1
     fi
-    docker run --name "$NAME" --rm -d --network=host \
-        -e CW_AC_IP -e CW_AC_PORT -e CW_WTP_NAME -e CW_WTP_ID -e CW_SRC_CTRL -e CW_SRC_DATA \
+    n="${2:-1}"
+    docker network inspect capwap-e2e >/dev/null 2>&1 || docker network create --subnet 172.30.0.0/24 capwap-e2e >/dev/null
+    docker run --name "$NAME$n" --rm -d --network capwap-e2e --ip "172.30.0.$((20 + n))" \
+        --cap-add NET_ADMIN --device /dev/net/tun \
+        -e CW_AC_IP=172.30.0.10 -e CW_WTP_NAME="WTP-AP-0$n" -e CW_WTP_ID="$n" -e CW_WTP_TAP=wtp0 \
         -v "$ROOT/build:/pkg:ro" \
         "$RUNTIME_IMAGE" \
-        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") && exec wtp"
+        sh -c "apk add --allow-untrusted /pkg/$(basename "$apk_file") >/dev/null && exec wtp"
+    echo "started $NAME$n at 172.30.0.$((20 + n))"
 elif [ "$1" = "down" ]; then
-    docker container stop "$NAME"
+    docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null
 elif [ "$1" = "log" ]; then
-    docker container logs "$NAME"
+    for c in $(docker ps -a --format '{{.Names}}' --filter name="^$NAME"); do
+        echo "=== $c"
+        docker container logs "$c" 2>&1 | tail -40
+    done
 elif [ "$1" = "clean" ]; then
-    docker container rm -f "$NAME" >/dev/null 2>&1 || true
+    docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null 2>&1 || true
     if [ -d "$ROOT/build" ]; then
         docker run --rm -v "$ROOT/build:/out" --entrypoint sh "$RUNTIME_IMAGE" -c 'rm -rf /out/*' >/dev/null 2>&1 || true
         rm -rf "$ROOT/build"

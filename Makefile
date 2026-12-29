@@ -11,6 +11,9 @@ build:
 	cd sta && ./dev.sh build
 
 up:
+	cd ac && ./dev.sh up
+	cd wtp && ./dev.sh up 1
+	cd wtp && ./dev.sh up 2
 	cd sta && ./dev.sh route
 
 down:
