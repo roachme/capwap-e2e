@@ -69,8 +69,8 @@ route_down() {
 
 case "$1" in
 image)
-    docker build --network=host -f "$ROOT/Dockerfile.build" -t "$IMAGE" "$ROOT"
-    docker build --network=host -f "$ROOT/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT"
+    docker build --network=host -f "$ROOT/docker/Dockerfile.build" -t "$IMAGE" "$ROOT/docker"
+    docker build --network=host -f "$ROOT/docker/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT/docker"
     ;;
 build)
     mkdir -p "$ROOT/build"
