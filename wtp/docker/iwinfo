@@ -1,0 +1,11 @@
+#!/bin/sh
+# Stand-in for the iwinfo CLI: the iwinfo package in the OpenWrt 25.12 feeds
+# ships no binary, so this forwards to the iwinfo ubus object (rpcd-mod-iwinfo).
+#   iwinfo                  list wireless devices
+#   iwinfo <dev>            info for a device
+#   iwinfo <dev> <method>   call another method (scan, assoclist, freqlist, ...)
+case $# in
+    0) exec ubus call iwinfo devices ;;
+    1) exec ubus call iwinfo info "{\"device\":\"$1\"}" ;;
+    *) exec ubus call iwinfo "$2" "{\"device\":\"$1\"}" ;;
+esac
