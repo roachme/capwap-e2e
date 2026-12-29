@@ -31,3 +31,4 @@ clean: down
 	cd sta && ./dev.sh clean
 	cd wtp && ./dev.sh clean
 	cd ac && ./dev.sh clean
+	rm -rf ac/capwap-ac/build
