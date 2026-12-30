@@ -43,8 +43,15 @@ elif [ "$1" = "build" ]; then
             ./scripts/feeds install -p capwap -a
             echo "CONFIG_PACKAGE_libuci=m" >> .config
             echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
+
+            # MAIN FIX: CONFIG_AUTOREMOVE (default y) wipes every build dir after
+            # each compile, forcing a full rebuild of wtp + all deps on every run.
+            # Disable it so deps are built once and wtp rebuilds incrementally.
+            grep -q "^# CONFIG_AUTOREMOVE is not set" .config || echo "# CONFIG_AUTOREMOVE is not set" >> .config
             make defconfig >/dev/null
-            make package/feeds/base/uci/compile V=s -j"$(nproc)"
+            grep -q "^# CONFIG_AUTOREMOVE is not set" .config || echo "# CONFIG_AUTOREMOVE is not set" >> .config
+
+            # Only wtp is rebuilt; its deps are already built and persisted.
             make package/feeds/capwap/wtp/compile V=s -j"$(nproc)"
             find bin -name "capwap-wtp*.apk" -exec cp -v {} /out/ \;
         '
