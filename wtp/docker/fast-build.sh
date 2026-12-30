@@ -17,6 +17,18 @@ export PATH="$TC/bin:$PATH"
 CFLAGS="-Os -pipe -fno-caller-saves -fno-plt -fhonour-copts -ffile-prefix-map=$(pwd)=capwap-wtp-0.1.1 -Wl,-z,max-page-size=4096 -Wformat -Werror=format-security -fstack-protector -D_FORTIFY_SOURCE=1 -Wl,-z,now -Wl,-z,relro -Wl,-z,pack-relative-relocs"
 export CFLAGS
 
+# 0) Sync the source snapshot from the live host mount into the build dir.
+#    OpenWrt's Build/Prepare tars the source once; the build dir is a copy, so
+#    host edits never reach it on their own. Re-run that tar-sync here so edits
+#    are picked up, while the already-built *.o files and OpenWrt's package
+#    staging trees (ipkg-* / apk-*) are excluded and stay for incrementality.
+rsync -a --delete --exclude=build --exclude='*.o' --exclude=.git \
+    --exclude='ipkg-*' --exclude='apk-*' \
+    /src/capwap-wtp/ . || tar --exclude=build --exclude='*.o' --exclude=.git \
+    --exclude='ipkg-*' --exclude='apk-*' \
+    -cf - -C /src/capwap-wtp . | tar -xf -
+rm -f common/pcap.c
+
 # 1) Compile only changed objects and link the binary.
 make CC="$TC/bin/x86_64-openwrt-linux-musl-gcc -DCW_OPENWRT" \
      AR="$TC/bin/x86_64-openwrt-linux-musl-gcc-ar" \
