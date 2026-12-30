@@ -114,6 +114,13 @@ elif [ "$1" = "clean" ]; then
     docker volume rm capwap-sdk-25 capwap-wtp-feeds capwap-wtp-build-dir capwap-wtp-staging capwap-wtp-dl >/dev/null 2>&1 || true
     docker builder prune -f >/dev/null 2>&1 || true
     echo "Removed $IMAGE, $RUNTIME_IMAGE, capwap-sdk-25 volume, build cache and $ROOT/build"
+elif [ "$1" = "clean-build" ]; then
+    docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null 2>&1 || true
+    if [ -d "$ROOT/build" ]; then
+        docker run --rm -v "$ROOT/build:/out" --entrypoint sh "$RUNTIME_IMAGE" -c 'rm -rf /out/*' >/dev/null 2>&1 || true
+        rm -rf "$ROOT/build"
+    fi
+    echo "Removed $ROOT/build"
 else
-    echo "Usage: ./dev.sh [image|build|shell|up|down|log|clean]"
+    echo "Usage: ./dev.sh [image|build|shell|up|down|log|clean|clean-build]"
 fi
