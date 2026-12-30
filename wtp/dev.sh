@@ -21,6 +21,20 @@ hwsim_phys() {
     done
 }
 
+# Ensure the persistent build container is running with volumes + sources.
+ensure_builder() {
+    if ! docker ps --format '{{.Names}}' | grep -qx "$DEV_CONTAINER"; then
+        docker run --rm -u root "${CACHE[@]}" "$IMAGE" \
+            chown buildbot:buildbot /builder/feeds /builder/build_dir /builder/staging_dir /builder/dl
+        docker run -d --name "$DEV_CONTAINER" --network=host "${CACHE[@]}" \
+            -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
+            -v "$ROOT/feed:/feeds-src:ro" \
+            -v "$ROOT/build:/out" \
+            -v "$ROOT/docker:/builder/host-docker:ro" \
+            "$IMAGE" tail -f /dev/null >/dev/null
+    fi
+}
+
 if [ "$1" = "image" ]; then
     docker build --network=host -f "$ROOT/docker/Dockerfile.build" -t "$IMAGE" "$ROOT/docker"
     docker build --network=host -f "$ROOT/docker/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT"
@@ -30,15 +44,7 @@ elif [ "$1" = "build" ]; then
     # build. That preserves OpenWrt's .config, feed links and build_dir stamps
     # across builds, so each build is a small incremental step rather than a
     # full re-provision + rebuild.
-    if ! docker ps --format '{{.Names}}' | grep -qx "$DEV_CONTAINER"; then
-        docker run --rm -u root "${CACHE[@]}" "$IMAGE" \
-            chown buildbot:buildbot /builder/feeds /builder/build_dir /builder/staging_dir /builder/dl
-        docker run -d --name "$DEV_CONTAINER" --network=host "${CACHE[@]}" \
-            -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
-            -v "$ROOT/feed:/feeds-src:ro" \
-            -v "$ROOT/build:/out" \
-            "$IMAGE" tail -f /dev/null >/dev/null
-    fi
+    ensure_builder
     docker exec -u buildbot "$DEV_CONTAINER" sh -c '
         set -e
         cd /builder
@@ -66,6 +72,24 @@ elif [ "$1" = "build" ]; then
         find bin -name "capwap-wtp*.apk" -exec cp -v {} /out/ \;
         touch .capwap-wtp-provisioned
     '
+elif [ "$1" = "fast" ]; then
+    # Fast incremental build that bypasses OpenWrt's top-level make (which
+    # re-evaluates the whole package graph every time, several seconds even
+    # for a no-op). Compiles only changed wtp objects and repackages the .apk
+    # directly from the staged files -> sub-second rebuilds.
+    ensure_builder
+    # fast-build.sh repurposes the apk staging tree produced by a full build.
+    if ! docker exec "$DEV_CONTAINER" sh -c '[ -d /builder/build_dir/target-x86_64_musl/capwap-wtp-0.1.1/apk-x86_64/capwap-wtp ]'; then
+        echo "Running a full build first to populate apk staging..." >&2
+        docker exec -u buildbot "$DEV_CONTAINER" sh -c '
+            set -e
+            cd /builder
+            [ -f .capwap-wtp-provisioned ] || { echo "unprovisioned; run ./dev.sh build once" >&2; exit 1; }
+            make package/feeds/capwap/wtp/compile V=s -j"$(nproc)"
+            find bin -name "capwap-wtp*.apk" -exec cp {} /out/ \;
+        '
+    fi
+    docker exec -u buildbot "$DEV_CONTAINER" bash /builder/host-docker/fast-build.sh
 elif [ "$1" = "shell" ]; then
     docker run --rm -it --network=host -u buildbot "${CACHE[@]}" \
         -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
@@ -135,5 +159,5 @@ elif [ "$1" = "clean-build" ]; then
     fi
     echo "Removed $ROOT/build"
 else
-    echo "Usage: ./dev.sh [image|build|shell|up|down|log|clean|clean-build]"
+    echo "Usage: ./dev.sh [image|build|fast|shell|up|down|log|clean|clean-build]"
 fi
