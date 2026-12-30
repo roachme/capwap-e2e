@@ -4,6 +4,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 IMAGE=capwap-wtp-build
 RUNTIME_IMAGE=capwap-wtp-runtime
 NAME=capwap-wtp
+DEV_CONTAINER=capwap-wtp-builder
 CACHE=(
     -v capwap-wtp-feeds:/builder/feeds
     -v capwap-wtp-build-dir:/builder/build_dir
@@ -25,38 +26,48 @@ if [ "$1" = "image" ]; then
     docker build --network=host -f "$ROOT/docker/Dockerfile.runtime" -t "$RUNTIME_IMAGE" "$ROOT"
 elif [ "$1" = "build" ]; then
     mkdir -p "$ROOT/build"
-    docker run --rm -u root "${CACHE[@]}" "$IMAGE" \
-        chown buildbot:buildbot /builder/feeds /builder/build_dir /builder/staging_dir /builder/dl
-    docker run --rm --network=host "${CACHE[@]}" \
-        -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
-        -v "$ROOT/feed:/feeds-src:ro" \
-        -v "$ROOT/build:/out" \
-        "$IMAGE" sh -c '
-            set -e
-            cd /builder
+    # Keep a persistent build container alive instead of `docker run --rm` per
+    # build. That preserves OpenWrt's .config, feed links and build_dir stamps
+    # across builds, so each build is a small incremental step rather than a
+    # full re-provision + rebuild.
+    if ! docker ps --format '{{.Names}}' | grep -qx "$DEV_CONTAINER"; then
+        docker run --rm -u root "${CACHE[@]}" "$IMAGE" \
+            chown buildbot:buildbot /builder/feeds /builder/build_dir /builder/staging_dir /builder/dl
+        docker run -d --name "$DEV_CONTAINER" --network=host "${CACHE[@]}" \
+            -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
+            -v "$ROOT/feed:/feeds-src:ro" \
+            -v "$ROOT/build:/out" \
+            "$IMAGE" tail -f /dev/null >/dev/null
+    fi
+    docker exec -u buildbot "$DEV_CONTAINER" sh -c '
+        set -e
+        cd /builder
+
+        # Provision once (marker lives in the container write layer).
+        if [ ! -f .capwap-wtp-provisioned ]; then
             [ -f feeds.conf ] || cp feeds.conf.default feeds.conf
             grep -q "^src-link capwap " feeds.conf || echo "src-link capwap /feeds-src" >> feeds.conf
-            [ -d feeds/base/.git ] || ./scripts/feeds update base >/dev/null 2>&1
-            [ -d feeds/packages/.git ] || ./scripts/feeds update packages >/dev/null 2>&1
             ./scripts/feeds update capwap >/dev/null 2>&1
             ./scripts/feeds install -p base uci
             ./scripts/feeds install -p capwap -a
             echo "CONFIG_PACKAGE_libuci=m" >> .config
             echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
+        fi
 
-            # MAIN FIX: CONFIG_AUTOREMOVE (default y) wipes every build dir after
-            # each compile, forcing a full rebuild of wtp + all deps on every run.
-            # Disable it so deps are built once and wtp rebuilds incrementally.
-            grep -q "^# CONFIG_AUTOREMOVE is not set" .config || echo "# CONFIG_AUTOREMOVE is not set" >> .config
-            make defconfig >/dev/null
-            grep -q "^# CONFIG_AUTOREMOVE is not set" .config || echo "# CONFIG_AUTOREMOVE is not set" >> .config
+        # MAIN FIX: CONFIG_AUTOREMOVE (default y) wipes every build dir after
+        # each compile, forcing a full rebuild of wtp + all deps on every run.
+        # Disable it so deps are built once and wtp rebuilds incrementally.
+        grep -q "^# CONFIG_AUTOREMOVE is not set" .config || echo "# CONFIG_AUTOREMOVE is not set" >> .config
+        make defconfig >/dev/null
+        grep -q "^# CONFIG_AUTOREMOVE is not set" .config || echo "# CONFIG_AUTOREMOVE is not set" >> .config
 
-            # Only wtp is rebuilt; its deps are already built and persisted.
-            make package/feeds/capwap/wtp/compile V=s -j"$(nproc)"
-            find bin -name "capwap-wtp*.apk" -exec cp -v {} /out/ \;
-        '
+        # Only wtp is rebuilt; its deps are already built and persisted.
+        make package/feeds/capwap/wtp/compile V=s -j"$(nproc)"
+        find bin -name "capwap-wtp*.apk" -exec cp -v {} /out/ \;
+        touch .capwap-wtp-provisioned
+    '
 elif [ "$1" = "shell" ]; then
-    docker run --rm -it --network=host "${CACHE[@]}" \
+    docker run --rm -it --network=host -u buildbot "${CACHE[@]}" \
         -v "$ROOT/capwap-wtp:/src/capwap-wtp:ro" \
         -v "$ROOT/feed:/feeds-src:ro" \
         -v "$ROOT/build:/out" \
@@ -99,6 +110,7 @@ elif [ "$1" = "up" ]; then
     echo "radios up in $NAME$n"
 elif [ "$1" = "down" ]; then
     docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null
+    docker rm -f "$DEV_CONTAINER" >/dev/null 2>&1 || true
 elif [ "$1" = "log" ]; then
     for c in $(docker ps -a --format '{{.Names}}' --filter name="^$NAME"); do
         echo "=== $c"
@@ -106,6 +118,7 @@ elif [ "$1" = "log" ]; then
     done
 elif [ "$1" = "clean" ]; then
     docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null 2>&1 || true
+    docker rm -f "$DEV_CONTAINER" >/dev/null 2>&1 || true
     if [ -d "$ROOT/build" ]; then
         docker run --rm -v "$ROOT/build:/out" --entrypoint sh "$RUNTIME_IMAGE" -c 'rm -rf /out/*' >/dev/null 2>&1 || true
         rm -rf "$ROOT/build"
