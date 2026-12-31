@@ -53,10 +53,17 @@ elif [ "$1" = "build" ]; then
         if [ ! -f .capwap-wtp-provisioned ]; then
             [ -f feeds.conf ] || cp feeds.conf.default feeds.conf
             grep -q "^src-link capwap " feeds.conf || echo "src-link capwap /feeds-src" >> feeds.conf
-            ./scripts/feeds update capwap >/dev/null 2>&1
-            ./scripts/feeds install -p base uci
+            # The SDK tarball only ships kernel+toolchain under /builder/package;
+            # the real package tree (slots uci, ubus, libubox) lives in the OpenWrt
+            # git repo and is pulled in by feeds update base. Without it, libuci /
+            # libubus never exist, so <uci.h> is missing and wtp cannot compile.
+            ./scripts/feeds update base
+            ./scripts/feeds update capwap
+            ./scripts/feeds install -p base uci ubus libubox
             ./scripts/feeds install -p capwap -a
             echo "CONFIG_PACKAGE_libuci=m" >> .config
+            echo "CONFIG_PACKAGE_libubus=m" >> .config
+            echo "CONFIG_PACKAGE_libubox=m" >> .config
             echo "CONFIG_PACKAGE_capwap-wtp=m" >> .config
         fi
 
