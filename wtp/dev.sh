@@ -68,6 +68,16 @@ elif [ "$1" = "build" ]; then
         grep -q "^# CONFIG_AUTOREMOVE is not set" .config || echo "# CONFIG_AUTOREMOVE is not set" >> .config
 
         # Only wtp is rebuilt; its deps are already built and persisted.
+        # Force the source mirror up front (Build/Prepare can be skipped when
+        # OpenWrt thinks the package is already built), so host edits are always
+        # reflected and stale build_dir files are removed.
+        PKG=/builder/build_dir/target-x86_64_musl/capwap-wtp-0.1.1
+        mkdir -p "$PKG"
+        rsync -a --delete --exclude=build --exclude='*.o' --exclude=.git \
+            --exclude='ipkg-*' --exclude='apk-*' \
+            /src/capwap-wtp/ "$PKG"/
+        rm -f "$PKG/common/pcap.c"
+
         make package/feeds/capwap/wtp/compile V=s -j"$(nproc)"
         find bin -name "capwap-wtp*.apk" -exec cp -v {} /out/ \;
         touch .capwap-wtp-provisioned
