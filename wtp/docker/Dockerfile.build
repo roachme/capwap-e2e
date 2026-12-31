@@ -1,3 +1,10 @@
 FROM openwrt/sdk:x86-64-openwrt-25.12
 
-RUN cd /builder && ./setup.sh
+# The stock openwrt/sdk:x86-64-openwrt-25.12 image self-provisions from an
+# *imagebuilder* tarball (no package source tree, so libuci/libubus cannot be
+# compiled and <uci.h> is never staged). Replace that /builder with the real
+# SDK so the capwap-wtp package builds end-to-end. Note: the base image runs as
+# the unprivileged `buildbot` user, so the script must live/write under /builder
+# (owned by buildbot), never /root.
+COPY setup.sh /builder/setup-sdk.sh
+RUN sh /builder/setup-sdk.sh
