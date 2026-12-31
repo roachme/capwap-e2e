@@ -158,6 +158,16 @@ elif [ "$1" = "clean-build" ]; then
         rm -rf "$ROOT/build"
     fi
     echo "Removed $ROOT/build"
+elif [ "$1" = "cache" ]; then
+    # Remove only the persistent OpenWrt build-state volumes (build_dir, feeds,
+    # staging, dl) that /builder holds across builds. These are where stale
+    # objects like a corrupt/cached src/wtp.c can hide; clearing them forces a
+    # full re-provision and compile on the next ./dev.sh build. Unlike `clean`,
+    # the images and $ROOT/build.apk output are left intact.
+    docker ps -aq --filter name="^$NAME" | xargs -r docker rm -f >/dev/null 2>&1 || true
+    docker rm -f "$DEV_CONTAINER" >/dev/null 2>&1 || true
+    docker volume rm capwap-wtp-feeds capwap-wtp-build-dir capwap-wtp-staging capwap-wtp-dl >/dev/null 2>&1 || true
+    echo "Removed capwap-wtp produce caches (build_dir, feeds, staging, dl volumes)"
 else
-    echo "Usage: ./dev.sh [image|build|fast|shell|up|down|log|clean|clean-build]"
+    echo "Usage: ./dev.sh [image|build|fast|shell|up|down|log|clean|clean-build|cache]"
 fi
